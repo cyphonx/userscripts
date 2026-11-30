@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Super Duper Mega
 // @namespace    local.browser.protection
-// @version      4.11.0
+// @version      4.12.0
 // @description  Modular web cleanup, navigation and reading utilities
 // @match        *://*/*
 // @run-at       document-start
@@ -268,7 +268,7 @@
         }
     }
     function scan() {
-        restore(); safely(applyCosmetic); safely(suppressAppBanners); if(!settings.enabled) { applyTools(); return; } safely(collapseScrollAds); safely(collapseAdChoices); applyTools(); safely(cleanupResiduals);
+        restore(); safely(suppressOptionalOverlays); safely(suppressAppBanners); if(!settings.enabled) { applyTools(); return; } safely(collapseScrollAds); safely(collapseAdChoices); applyTools(); safely(cleanupResiduals);
         for(const el of document.querySelectorAll('iframe,[id],[class],[style*="fixed"],[data-ad-format],[role="dialog"],dialog,[aria-modal="true"],[popover]')) {
             if(hidden.has(el)){if(on(hidden.get(el).kind)&&el.style.getPropertyValue('display')!=='none')el.style.setProperty('display','none','important');continue;} if(el.closest('#sdm-control')) continue;
             const m=marker(el), frame=el.matches('iframe'), src=el.getAttribute('src')||'';
@@ -343,48 +343,29 @@
     let pending=false;
     function schedule(){ if(pending)return; pending=true; setTimeout(()=>{pending=false;safely(menu);safely(scan);},100); }
     new MutationObserver(schedule).observe(document,{childList:true,subtree:true,attributes:true,characterData:true,attributeFilter:['class','style','open','src','id','title','aria-label','aria-modal','data-ad-format','href','data-ad-slot','data-ad-unit']});
-    const cosmeticKey='sdm.cosmetic.v1';
-    let cosmeticRules=read('localStorage',cosmeticKey)||[];
-    if(!Array.isArray(cosmeticRules))cosmeticRules=[];
-    let cosmeticStyle,pickerStop;
-    function applyCosmetic(){
-        if(!document.documentElement)return;
-        if(!cosmeticStyle||!cosmeticStyle.isConnected){
-            cosmeticStyle=document.createElement('style');
-            document.documentElement.append(cosmeticStyle);
+    const dismissedOptional=new WeakSet();
+    function suppressOptionalOverlays(){
+        if(!on('promos'))return;
+        const roots=[document];
+        for(let i=0;i<roots.length;i++){
+            const root=roots[i];
+            for(const e of root.querySelectorAll('*'))if(e.shadowRoot&&e.id!=='sdm-control')roots.push(e.shadowRoot);
+            for(const e of root.querySelectorAll('dialog,[role="dialog"],[aria-modal="true"],[popover],[class*="modal" i],[class*="overlay" i],[class*="popup" i]')){
+                if(protect(e)||!visible(e)||hidden.has(e)||dismissedOptional.has(e)||!modal(e)&&!covers(e))continue;
+                const t=(e.innerText||e.textContent||'').trim().slice(0,3500);
+                if(!/newsletter|welcome offer|special offer|sign up|register|create an account|sign in|log in|download.*app|notifications/i.test(t))continue;
+                const close=[...e.querySelectorAll('button,[role="button"],a')].find(b=>visible(b)&&/^(close(?: (?:dialog|popup|modal|offer))?|dismiss|no thanks|not now|maybe later|continue (?:reading|without signing in|as guest)|skip|×|✕|✖|x)$/i.test((b.getAttribute('aria-label')||b.getAttribute('title')||b.textContent||'').trim()));
+                if(close){dismissedOptional.add(e);close.click();dismissedAt=Date.now();}
+            }
         }
-        const css=settings.enabled?cosmeticRules.filter(x=>typeof x==='string').map(x=>x+'{display:none!important}').join('\n'):'';
-        if(cosmeticStyle.textContent!==css)cosmeticStyle.textContent=css;
-    }
-    function pickElement(){
-        if(pickerStop){pickerStop();return;}
-        const host=document.createElement('div');
-        host.style.cssText='position:fixed;inset:0;z-index:2147483647;pointer-events:none';
-        const shadow=host.attachShadow({mode:'open'});
-        const outline=document.createElement('div'),bar=document.createElement('div');
-        outline.style.cssText='position:fixed;border:2px solid #438cff;background:#438cff22;pointer-events:none;box-sizing:border-box';
-        bar.style.cssText='position:fixed;top:12px;left:12px;right:12px;background:#222;color:white;padding:12px;border-radius:10px;font:14px system-ui;pointer-events:auto';
-        const msg=document.createElement('span'),parent=document.createElement('button'),confirm=document.createElement('button'),cancel=document.createElement('button');
-        msg.textContent='Tap an element to select it. ';parent.textContent='Parent';confirm.textContent='Hide';cancel.textContent='Cancel';
-        confirm.disabled=true;parent.disabled=true;bar.append(msg,parent,confirm,cancel);shadow.append(outline,bar);document.documentElement.append(host);
-        let selected=null;
-        const allowed=e=>e instanceof Element&&!e.closest('#sdm-control')&&!e.matches('html,body,main,article')&&!e.querySelector('main,article');
-        function select(e){if(!allowed(e))return;selected=e;const b=e.getBoundingClientRect();Object.assign(outline.style,{left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px'});msg.textContent=e.localName+(e.id?' #'+e.id:'')+' ';confirm.disabled=false;parent.disabled=!allowed(e.parentElement);}
-        function click(e){if(e.composedPath().includes(host))return;e.preventDefault();e.stopImmediatePropagation();select(e.target);}
-        function stop(){document.removeEventListener('click',click,true);host.remove();pickerStop=null;}
-        pickerStop=stop;document.addEventListener('click',click,true);
-        parent.onclick=()=>select(selected?.parentElement);cancel.onclick=stop;
-        confirm.onclick=()=>{if(!allowed(selected))return;const parts=[];for(let e=selected;e&&e!==document.body;e=e.parentElement){if(e.id&&document.querySelectorAll('#'+CSS.escape(e.id)).length===1){parts.unshift('#'+CSS.escape(e.id));break;}const siblings=[...e.parentElement.children].filter(x=>x.localName===e.localName);parts.unshift(CSS.escape(e.localName)+':nth-of-type('+(siblings.indexOf(e)+1)+')');}const selector=parts.join(' > ');if(selector&&!cosmeticRules.includes(selector)){cosmeticRules.push(selector);write('localStorage',cosmeticKey,cosmeticRules);}stop();applyCosmetic();};
     }
     function menu(){
-        if(!document.documentElement)return; const existing=document.getElementById('sdm-control'); if(existing&&existing.shadowRoot&&existing.dataset.sdmVersion==='4.11.0'){if(existing.parentNode!==document.documentElement)document.documentElement.append(existing);existing.style.setProperty('display','block','important');existing.style.setProperty('visibility','visible','important');existing.style.setProperty('opacity','1','important');return;} if(existing)existing.remove();
-        const host=document.createElement('div'); host.id='sdm-control'; host.dataset.sdmVersion='4.11.0'; host.style.cssText='all:initial!important;position:fixed!important;right:10px!important;bottom:calc(10px + env(safe-area-inset-bottom, 0px))!important;z-index:2147483647!important;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;width:36px!important;height:36px!important;';
+        if(!document.documentElement)return; const existing=document.getElementById('sdm-control'); if(existing&&existing.shadowRoot&&existing.dataset.sdmVersion==='4.12.0'){if(existing.parentNode!==document.documentElement)document.documentElement.append(existing);existing.style.setProperty('display','block','important');existing.style.setProperty('visibility','visible','important');existing.style.setProperty('opacity','1','important');return;} if(existing)existing.remove();
+        const host=document.createElement('div'); host.id='sdm-control'; host.dataset.sdmVersion='4.12.0'; host.style.cssText='all:initial!important;position:fixed!important;right:10px!important;bottom:calc(10px + env(safe-area-inset-bottom, 0px))!important;z-index:2147483647!important;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;width:36px!important;height:36px!important;';
         const root=host.attachShadow({mode:'open'});
-        root.innerHTML=`<style>:host{color-scheme:light dark}button,section{font:13px system-ui;color:#fff;background:#242424;border:1px solid #666;border-radius:10px}button{width:36px;height:36px;font-size:20px;opacity:.65;cursor:pointer;float:right}button:hover,button:focus{opacity:1}section{position:absolute;bottom:44px;right:0;width:min(270px,calc(100vw - 32px));max-height:min(65vh,calc(100dvh - 100px));overflow-y:auto;overscroll-behavior:contain;padding:10px;box-shadow:0 4px 20px #0005}section[hidden]{display:none}label{display:flex;align-items:center;gap:8px;padding:7px 2px;cursor:pointer}input{accent-color:#79a8ff}hr{border:0;border-top:1px solid #555}</style><button type="button" aria-label="Super Duper Mega settings" aria-expanded="false">🖕</button><section hidden><label><input type="checkbox" data-key="enabled">Enable toolkit</label><button type="button" data-reader style="float:none;width:100%;height:32px;font-size:13px;opacity:1;margin:4px 0">Open Reader Mode</button><button type="button" data-picker style="float:none;width:100%;height:32px;font-size:13px;opacity:1;margin:4px 0">Hide distracting item</button><button type="button" data-reset style="float:none;width:100%;height:32px;font-size:13px;opacity:1;margin:4px 0">Reset hidden items</button><small style="display:block;color:#bbb;padding:3px 2px">v4.11.0</small><hr>${Object.entries(labels).map(([k,v])=>`<label><input type="checkbox" data-key="${k}">${v}</label>`).join('')}</section>`;
+        root.innerHTML=`<style>:host{color-scheme:light dark}button,section{font:13px system-ui;color:#fff;background:#242424;border:1px solid #666;border-radius:10px}button{width:36px;height:36px;font-size:20px;opacity:.65;cursor:pointer;float:right}button:hover,button:focus{opacity:1}section{position:absolute;bottom:44px;right:0;width:min(270px,calc(100vw - 32px));max-height:min(65vh,calc(100dvh - 100px));overflow-y:auto;overscroll-behavior:contain;padding:10px;box-shadow:0 4px 20px #0005}section[hidden]{display:none}label{display:flex;align-items:center;gap:8px;padding:7px 2px;cursor:pointer}input{accent-color:#79a8ff}hr{border:0;border-top:1px solid #555}</style><button type="button" aria-label="Super Duper Mega settings" aria-expanded="false">🖕</button><section hidden><label><input type="checkbox" data-key="enabled">Enable toolkit</label><button type="button" data-reader style="float:none;width:100%;height:32px;font-size:13px;opacity:1;margin:4px 0">Open Reader Mode</button><small style="display:block;color:#bbb;padding:3px 2px">v4.12.0</small><hr>${Object.entries(labels).map(([k,v])=>`<label><input type="checkbox" data-key="${k}">${v}</label>`).join('')}</section>`;
         const button=root.querySelector('button'), panel=root.querySelector('section');
         root.querySelector('[data-reader]').addEventListener('click',()=>{panel.hidden=true;button.setAttribute('aria-expanded','false');safely(openReader);});
-        root.querySelector('[data-picker]').onclick=()=>{panel.hidden=true;button.setAttribute('aria-expanded','false');safely(pickElement);};
-        root.querySelector('[data-reset]').onclick=()=>{cosmeticRules=[];write('localStorage',cosmeticKey,cosmeticRules);applyCosmetic();};
         const refresh=()=>{for(const input of root.querySelectorAll('input')) input.checked=!!settings[input.dataset.key]; button.style.opacity=settings.enabled?'.65':'.35';};
         const close=()=>{panel.hidden=true;button.setAttribute('aria-expanded','false');};
         button.addEventListener('click',()=>{panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));});
