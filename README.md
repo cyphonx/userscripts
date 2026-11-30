@@ -1,0 +1,2 @@
+# userscripts
+Browser userscript examples
