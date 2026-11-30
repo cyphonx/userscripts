@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Super Duper Mega
 // @namespace    local.browser.protection
-// @version      4.7.0
+// @version      4.8.0
 // @description  Modular web cleanup, navigation and reading utilities
 // @match        *://*/*
 // @run-at       document-start
@@ -13,7 +13,7 @@
 (() => {
     'use strict';
     const key = 'sdm.settings.v2';
-    const labels = {appBanners:'App banners & prompts',ads:'Ad popovers', cookies:'Cookie notices', google:'Google sign-in prompts', promos:'Newsletter / app / promotional popups', push:'Notification prompts', scroll:'Back-button scroll restoration', inlineAds:'Inline advertising', wordpress:'WordPress layout cleanup', sticky:'Sticky headers and footers', clutter:'Share bars and related content', links:'Tracking parameters', autoplay:'Autoplay prevention', smooth:'Reduced motion', reading:'Reading layout', images:'Lazy image recovery', selection:'Text selection', external:'External links in same tab',networkAds:'Block ad requests',privacy:'Block tracking requests'};
+    const labels = {appBanners:'App banners & prompts',scrollRecovery:'Recover scrolling after popups',ads:'Ad popovers', cookies:'Cookie notices', google:'Google sign-in prompts', promos:'Newsletter / app / promotional popups', push:'Notification prompts', scroll:'Back-button scroll restoration', inlineAds:'Inline advertising', wordpress:'WordPress layout cleanup', sticky:'Sticky headers and footers', clutter:'Share bars and related content', links:'Tracking parameters', autoplay:'Autoplay prevention', smooth:'Reduced motion', reading:'Reading layout', images:'Lazy image recovery', selection:'Text selection', external:'External links in same tab',networkAds:'Block ad requests',privacy:'Block tracking requests'};
     const defaults = Object.fromEntries(['enabled', ...Object.keys(labels)].map(k => [k,true]));
     const read = (storage,k) => { try { return JSON.parse(window[storage].getItem(k)); } catch { return null; } };
     const write = (storage,k,v) => { try { window[storage].setItem(k,JSON.stringify(v)); } catch {} };
@@ -66,7 +66,7 @@
     }
     function restore() {
         for (const [el,s] of hidden) if (!el.isConnected || !on(s.kind)) { if(el.isConnected) { if(s.value) el.style.setProperty('display',s.value,s.priority); else el.style.removeProperty('display'); if(s.wasModal&&!el.open)safely(()=>el.showModal()); } hidden.delete(el); }
-        if (![...hidden.values()].some(s=>['ads','cookies','google','promos','appBanners'].includes(s.kind)) && Date.now()-dismissedAt>=2500) { for(const [el,m] of unlocked) for(const [p,[v,priority]] of m) { if(v) el.style.setProperty(p,v,priority); else el.style.removeProperty(p); } unlocked.clear(); }
+        if (!on('scrollRecovery') && ![...hidden.values()].some(s=>['ads','cookies','google','promos','appBanners'].includes(s.kind)) && Date.now()-dismissedAt>=2500) { for(const [el,m] of unlocked) for(const [p,[v,priority]] of m) { if(v) el.style.setProperty(p,v,priority); else el.style.removeProperty(p); } unlocked.clear(); }
     }
     function targetFor(el,large=false) {
         let target=null;
@@ -179,8 +179,21 @@
             }
         }
     }
+    function recoverOrphanedScroll(){
+        if(!on('scrollRecovery')||!document.body)return;
+        const root=document.documentElement,body=document.body;
+        const locked=[root,body].some(e=>{const c=getComputedStyle(e);return /^(hidden|clip)$/.test(c.overflowY)||c.position==='fixed';});
+        if(!locked)return;
+        const article=document.querySelector('article,[itemprop="articleBody"]');
+        if(!article||article.scrollHeight<innerHeight)return;
+        const blockers=[...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"],[class*="paywall" i],[id*="paywall" i],[class*="overlay" i],[class*="modal" i]')];
+        if(blockers.some(e=>visible(e)&&!hidden.has(e)&&(modal(e)||covers(e))))return;
+        if(/only (?:available )?to subscribers|subscription required|subscribe to (?:continue|read)|unlock (?:this|the) article/i.test(body.innerText.slice(-5000)))return;
+        unlock();
+    }
     function cleanupResiduals(){
         safely(dismissWelcomeOffer);
+        safely(recoverOrphanedScroll);
         if(on('inlineAds')){
             const selector='[data-ad-slot],[data-ad-unit],[data-ad-format],[data-testid*="ad-container" i],[data-testid*="ad-wrapper" i],[class*="ad-placeholder" i],[class*="ad-wrapper" i],[class*="ad__wrapper" i],[class*="ad-container" i],[class*="advertisement" i],[id^="div-gpt-ad"],[id*="ad-placeholder" i]';
             for(const el of document.querySelectorAll(selector)){
@@ -291,10 +304,10 @@
     function schedule(){ if(pending)return; pending=true; setTimeout(()=>{pending=false;safely(menu);safely(scan);},100); }
     new MutationObserver(schedule).observe(document,{childList:true,subtree:true,attributes:true,characterData:true,attributeFilter:['class','style','open','src','id','title','aria-label','aria-modal','data-ad-format','href','data-ad-slot','data-ad-unit']});
     function menu(){
-        if(!document.documentElement)return; const existing=document.getElementById('sdm-control'); if(existing&&existing.shadowRoot&&existing.dataset.sdmVersion==='4.7.0'){if(existing.parentNode!==document.documentElement)document.documentElement.append(existing);existing.style.setProperty('display','block','important');existing.style.setProperty('visibility','visible','important');existing.style.setProperty('opacity','1','important');return;} if(existing)existing.remove();
-        const host=document.createElement('div'); host.id='sdm-control'; host.dataset.sdmVersion='4.7.0'; host.style.cssText='all:initial!important;position:fixed!important;right:10px!important;bottom:calc(10px + env(safe-area-inset-bottom, 0px))!important;z-index:2147483647!important;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;width:36px!important;height:36px!important;';
+        if(!document.documentElement)return; const existing=document.getElementById('sdm-control'); if(existing&&existing.shadowRoot&&existing.dataset.sdmVersion==='4.8.0'){if(existing.parentNode!==document.documentElement)document.documentElement.append(existing);existing.style.setProperty('display','block','important');existing.style.setProperty('visibility','visible','important');existing.style.setProperty('opacity','1','important');return;} if(existing)existing.remove();
+        const host=document.createElement('div'); host.id='sdm-control'; host.dataset.sdmVersion='4.8.0'; host.style.cssText='all:initial!important;position:fixed!important;right:10px!important;bottom:calc(10px + env(safe-area-inset-bottom, 0px))!important;z-index:2147483647!important;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;width:36px!important;height:36px!important;';
         const root=host.attachShadow({mode:'open'});
-        root.innerHTML=`<style>:host{color-scheme:light dark}button,section{font:13px system-ui;color:#fff;background:#242424;border:1px solid #666;border-radius:10px}button{width:36px;height:36px;font-size:20px;opacity:.65;cursor:pointer;float:right}button:hover,button:focus{opacity:1}section{position:absolute;bottom:44px;right:0;width:min(270px,calc(100vw - 32px));max-height:min(65vh,calc(100dvh - 100px));overflow-y:auto;overscroll-behavior:contain;padding:10px;box-shadow:0 4px 20px #0005}section[hidden]{display:none}label{display:flex;align-items:center;gap:8px;padding:7px 2px;cursor:pointer}input{accent-color:#79a8ff}hr{border:0;border-top:1px solid #555}</style><button type="button" aria-label="Super Duper Mega settings" aria-expanded="false">🖕</button><section hidden><label><input type="checkbox" data-key="enabled">Enable toolkit</label><small style="display:block;color:#bbb;padding:3px 2px">v4.7.0</small><hr>${Object.entries(labels).map(([k,v])=>`<label><input type="checkbox" data-key="${k}">${v}</label>`).join('')}</section>`;
+        root.innerHTML=`<style>:host{color-scheme:light dark}button,section{font:13px system-ui;color:#fff;background:#242424;border:1px solid #666;border-radius:10px}button{width:36px;height:36px;font-size:20px;opacity:.65;cursor:pointer;float:right}button:hover,button:focus{opacity:1}section{position:absolute;bottom:44px;right:0;width:min(270px,calc(100vw - 32px));max-height:min(65vh,calc(100dvh - 100px));overflow-y:auto;overscroll-behavior:contain;padding:10px;box-shadow:0 4px 20px #0005}section[hidden]{display:none}label{display:flex;align-items:center;gap:8px;padding:7px 2px;cursor:pointer}input{accent-color:#79a8ff}hr{border:0;border-top:1px solid #555}</style><button type="button" aria-label="Super Duper Mega settings" aria-expanded="false">🖕</button><section hidden><label><input type="checkbox" data-key="enabled">Enable toolkit</label><small style="display:block;color:#bbb;padding:3px 2px">v4.8.0</small><hr>${Object.entries(labels).map(([k,v])=>`<label><input type="checkbox" data-key="${k}">${v}</label>`).join('')}</section>`;
         const button=root.querySelector('button'), panel=root.querySelector('section');
         const refresh=()=>{for(const input of root.querySelectorAll('input')) input.checked=!!settings[input.dataset.key]; button.style.opacity=settings.enabled?'.65':'.35';};
         const close=()=>{panel.hidden=true;button.setAttribute('aria-expanded','false');};
@@ -308,5 +321,5 @@
     document.addEventListener('DOMContentLoaded',()=>{safely(menu);schedule();},{once:true});
     addEventListener('load',schedule,{once:true}); addEventListener('pageshow',schedule);
     for(const delay of [0,250,1000,3000,8000]) setTimeout(schedule,delay);
-    setInterval(()=>safely(menu),1500);
+    setInterval(()=>{safely(menu);safely(recoverOrphanedScroll);},1500);
 })();
