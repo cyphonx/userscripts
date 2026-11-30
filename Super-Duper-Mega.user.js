@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Super Duper Mega
 // @namespace    local.browser.protection
-// @version      4.12.0
+// @version      4.13.0
 // @description  Modular web cleanup, navigation and reading utilities
 // @match        *://*/*
 // @run-at       document-start
@@ -163,14 +163,18 @@
     }
     safely(suppressAppMeta);
     safely(()=>new MutationObserver(()=>safely(suppressAppMeta)).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['name','content']}));
-    let readerSnapshot=null,readerURL=location.href,readerPending=false;
+    let readerSnapshot=null,readerScore=0,readerURL=location.href,readerPending=false;
     function captureReader(){
-        if(readerURL!==location.href){readerURL=location.href;readerSnapshot=null;}
+        if(readerURL!==location.href){readerURL=location.href;readerSnapshot=null;readerScore=0;}
         if(typeof Readability!=='function'||!document.body)return;
         const clone=document.cloneNode(true);
         clone.querySelectorAll('#sdm-control,script,style,noscript').forEach(e=>e.remove());
         const candidate=new Readability(clone).parse();
-        if(candidate&&candidate.textContent.trim().length>(readerSnapshot?.textContent.trim().length||0))readerSnapshot=candidate;
+        if(!candidate)return;
+        const parsed=new DOMParser().parseFromString(candidate.content,'text/html');
+        const paragraphs=[...parsed.querySelectorAll('p')].map(p=>p.textContent.trim()).filter(t=>t.length>=80&&!/checking your browser|verify (?:you are|that you are) human|validating your|disable your ad blocker|reader mode detected|enable javascript/i.test(t));
+        const score=paragraphs.reduce((n,t)=>n+t.length,0);
+        if(paragraphs.length>=2&&score>readerScore){readerSnapshot=candidate;readerScore=score;}
     }
     function scheduleReader(){
         if(readerPending)return;
@@ -343,7 +347,7 @@
     let pending=false;
     function schedule(){ if(pending)return; pending=true; setTimeout(()=>{pending=false;safely(menu);safely(scan);},100); }
     new MutationObserver(schedule).observe(document,{childList:true,subtree:true,attributes:true,characterData:true,attributeFilter:['class','style','open','src','id','title','aria-label','aria-modal','data-ad-format','href','data-ad-slot','data-ad-unit']});
-    const dismissedOptional=new WeakSet();
+    const dismissedOptional=new WeakMap();
     function suppressOptionalOverlays(){
         if(!on('promos'))return;
         const roots=[document];
@@ -351,19 +355,19 @@
             const root=roots[i];
             for(const e of root.querySelectorAll('*'))if(e.shadowRoot&&e.id!=='sdm-control')roots.push(e.shadowRoot);
             for(const e of root.querySelectorAll('dialog,[role="dialog"],[aria-modal="true"],[popover],[class*="modal" i],[class*="overlay" i],[class*="popup" i]')){
-                if(protect(e)||!visible(e)||hidden.has(e)||dismissedOptional.has(e)||!modal(e)&&!covers(e))continue;
+                if(protect(e)||!visible(e)||hidden.has(e)||Date.now()-(dismissedOptional.get(e)||0)<1500||!modal(e)&&!covers(e))continue;
                 const t=(e.innerText||e.textContent||'').trim().slice(0,3500);
                 if(!/newsletter|welcome offer|special offer|sign up|register|create an account|sign in|log in|download.*app|notifications/i.test(t))continue;
                 const close=[...e.querySelectorAll('button,[role="button"],a')].find(b=>visible(b)&&/^(close(?: (?:dialog|popup|modal|offer))?|dismiss|no thanks|not now|maybe later|continue (?:reading|without signing in|as guest)|skip|×|✕|✖|x)$/i.test((b.getAttribute('aria-label')||b.getAttribute('title')||b.textContent||'').trim()));
-                if(close){dismissedOptional.add(e);close.click();dismissedAt=Date.now();}
+                if(close){dismissedOptional.set(e,Date.now());close.click();dismissedAt=Date.now();setTimeout(()=>safely(recoverOrphanedScroll),100);}
             }
         }
     }
     function menu(){
-        if(!document.documentElement)return; const existing=document.getElementById('sdm-control'); if(existing&&existing.shadowRoot&&existing.dataset.sdmVersion==='4.12.0'){if(existing.parentNode!==document.documentElement)document.documentElement.append(existing);existing.style.setProperty('display','block','important');existing.style.setProperty('visibility','visible','important');existing.style.setProperty('opacity','1','important');return;} if(existing)existing.remove();
-        const host=document.createElement('div'); host.id='sdm-control'; host.dataset.sdmVersion='4.12.0'; host.style.cssText='all:initial!important;position:fixed!important;right:10px!important;bottom:calc(10px + env(safe-area-inset-bottom, 0px))!important;z-index:2147483647!important;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;width:36px!important;height:36px!important;';
+        if(!document.documentElement)return; const existing=document.getElementById('sdm-control'); if(existing&&existing.shadowRoot&&existing.dataset.sdmVersion==='4.13.0'){if(existing.parentNode!==document.documentElement)document.documentElement.append(existing);existing.style.setProperty('display','block','important');existing.style.setProperty('visibility','visible','important');existing.style.setProperty('opacity','1','important');return;} if(existing)existing.remove();
+        const host=document.createElement('div'); host.id='sdm-control'; host.dataset.sdmVersion='4.13.0'; host.style.cssText='all:initial!important;position:fixed!important;right:10px!important;bottom:calc(10px + env(safe-area-inset-bottom, 0px))!important;z-index:2147483647!important;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;width:36px!important;height:36px!important;';
         const root=host.attachShadow({mode:'open'});
-        root.innerHTML=`<style>:host{color-scheme:light dark}button,section{font:13px system-ui;color:#fff;background:#242424;border:1px solid #666;border-radius:10px}button{width:36px;height:36px;font-size:20px;opacity:.65;cursor:pointer;float:right}button:hover,button:focus{opacity:1}section{position:absolute;bottom:44px;right:0;width:min(270px,calc(100vw - 32px));max-height:min(65vh,calc(100dvh - 100px));overflow-y:auto;overscroll-behavior:contain;padding:10px;box-shadow:0 4px 20px #0005}section[hidden]{display:none}label{display:flex;align-items:center;gap:8px;padding:7px 2px;cursor:pointer}input{accent-color:#79a8ff}hr{border:0;border-top:1px solid #555}</style><button type="button" aria-label="Super Duper Mega settings" aria-expanded="false">🖕</button><section hidden><label><input type="checkbox" data-key="enabled">Enable toolkit</label><button type="button" data-reader style="float:none;width:100%;height:32px;font-size:13px;opacity:1;margin:4px 0">Open Reader Mode</button><small style="display:block;color:#bbb;padding:3px 2px">v4.12.0</small><hr>${Object.entries(labels).map(([k,v])=>`<label><input type="checkbox" data-key="${k}">${v}</label>`).join('')}</section>`;
+        root.innerHTML=`<style>:host{color-scheme:light dark}button,section{font:13px system-ui;color:#fff;background:#242424;border:1px solid #666;border-radius:10px}button{width:36px;height:36px;font-size:20px;opacity:.65;cursor:pointer;float:right}button:hover,button:focus{opacity:1}section{position:absolute;bottom:44px;right:0;width:min(270px,calc(100vw - 32px));max-height:min(65vh,calc(100dvh - 100px));overflow-y:auto;overscroll-behavior:contain;padding:10px;box-shadow:0 4px 20px #0005}section[hidden]{display:none}label{display:flex;align-items:center;gap:8px;padding:7px 2px;cursor:pointer}input{accent-color:#79a8ff}hr{border:0;border-top:1px solid #555}</style><button type="button" aria-label="Super Duper Mega settings" aria-expanded="false">🖕</button><section hidden><label><input type="checkbox" data-key="enabled">Enable toolkit</label><button type="button" data-reader style="float:none;width:100%;height:32px;font-size:13px;opacity:1;margin:4px 0">Open Reader Mode</button><small style="display:block;color:#bbb;padding:3px 2px">v4.13.0</small><hr>${Object.entries(labels).map(([k,v])=>`<label><input type="checkbox" data-key="${k}">${v}</label>`).join('')}</section>`;
         const button=root.querySelector('button'), panel=root.querySelector('section');
         root.querySelector('[data-reader]').addEventListener('click',()=>{panel.hidden=true;button.setAttribute('aria-expanded','false');safely(openReader);});
         const refresh=()=>{for(const input of root.querySelectorAll('input')) input.checked=!!settings[input.dataset.key]; button.style.opacity=settings.enabled?'.65':'.35';};
@@ -378,5 +382,5 @@
     document.addEventListener('DOMContentLoaded',()=>{safely(menu);schedule();},{once:true});
     addEventListener('load',schedule,{once:true}); addEventListener('pageshow',schedule);
     for(const delay of [0,250,1000,3000,8000]) setTimeout(schedule,delay);
-    setInterval(()=>{safely(menu);safely(recoverOrphanedScroll);},1500);
+    setInterval(()=>{safely(menu);safely(suppressOptionalOverlays);safely(recoverOrphanedScroll);},1500);
 })();
