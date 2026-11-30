@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Super Duper Mega
 // @namespace    local.browser.protection
-// @version      4.2.0
+// @version      4.3.0
 // @description  Modular web cleanup, navigation and reading utilities
 // @match        *://*/*
 // @run-at       document-start
@@ -13,7 +13,7 @@
 (() => {
     'use strict';
     const key = 'sdm.settings.v2';
-    const labels = {ads:'Ad popovers', cookies:'Cookie notices', google:'Google sign-in prompts', promos:'Newsletter / app / promotional popups', push:'Notification prompts', scroll:'Back-button scroll restoration', inlineAds:'Inline advertising', wordpress:'WordPress layout cleanup', sticky:'Sticky headers and footers', clutter:'Share bars and related content', links:'Tracking parameters', autoplay:'Autoplay prevention', smooth:'Reduced motion', reading:'Reading layout', images:'Lazy image recovery', selection:'Text selection', external:'External links in same tab',networkAds:'Block ad requests',privacy:'Block tracking requests'};
+    const labels = {ads:'Ad popovers', cookies:'Cookie notices', google:'Google sign-in prompts', promos:'Newsletter / app / promotional popups', push:'Notification prompts', scroll:'Back-button scroll restoration', inlineAds:'Inline advertising', wordpress:'WordPress layout cleanup', sticky:'Sticky headers and footers', clutter:'Share bars and related content', links:'Tracking parameters', autoplay:'Autoplay prevention', smooth:'Reduced motion', reading:'Reading layout', images:'Lazy image recovery', selection:'Text selection', external:'External links in same tab',networkAds:'Block ad requests',privacy:'Block tracking requests',appBanners:'App banners & prompts'};
     const defaults = Object.fromEntries(['enabled', ...Object.keys(labels)].map(k => [k,true]));
     const read = (storage,k) => { try { return JSON.parse(window[storage].getItem(k)); } catch { return null; } };
     const write = (storage,k,v) => { try { window[storage].setItem(k,JSON.stringify(v)); } catch {} };
@@ -127,8 +127,43 @@
             if (target) hide(target,'inlineAds');
         }
     }
+    const appMeta=new Map();
+    const appSelector='meta[name="apple-itunes-app" i],meta[name="google-play-app" i]';
+    const appBannerSelector='smart-app-banner,app-banner,shreddit-app-banner,shreddit-async-loader[bundlename*="app-banner" i],[id*="smartbanner" i],[class*="smartbanner" i],[id*="smart-banner" i],[class*="smart-banner" i],[id*="app-banner" i],[class*="app-banner" i],[data-testid*="app-banner" i],[id*="app-install-banner" i],[class*="app-install-banner" i],[id*="open-in-app" i],[class*="open-in-app" i]';
+    const appPhrase=/\b(?:open in (?:the |our )?(?:[\w.-]+ )?app|(?:download|get|install|use) (?:the |our )?(?:[\w.-]+ )?app|continue in (?:the |our )?app)\b/i;
+    function suppressAppMeta(){
+        if(!on('appBanners')){
+            for(const [el,name] of appMeta)if(el.isConnected&&!el.hasAttribute('name'))el.setAttribute('name',name);
+            appMeta.clear();return;
+        }
+        for(const el of document.querySelectorAll(appSelector)){appMeta.set(el,el.getAttribute('name'));el.removeAttribute('name');}
+    }
+    function suppressAppBanners(){
+        suppressAppMeta();
+        if(!on('appBanners'))return;
+        const roots=[document];
+        for(let i=0;i<roots.length;i++){
+            const root=roots[i];
+            for(const el of root.querySelectorAll('*'))if(el.shadowRoot&&el.id!=='sdm-control')roots.push(el.shadowRoot);
+            for(const el of root.querySelectorAll(appBannerSelector))if(!protect(el))hide(el,'appBanners');
+            for(const el of root.querySelectorAll('a,button,[role="button"]')){
+                const label=(el.innerText||el.getAttribute('aria-label')||'').trim();
+                const href=el.getAttribute('href')||'';
+                if(!appPhrase.test(label)&&!(/^(?:open|get|install|download)$/i.test(label)&&/apps\.apple\.com|itunes\.apple\.com|play\.google\.com|^intent:|^reddit:/i.test(href)))continue;
+                let target=el;
+                for(let n=el.parentElement,d=0;n&&d<5&&!protect(n);n=n.parentElement,d++){
+                    const t=(n.innerText||'').trim(),rect=n.getBoundingClientRect();
+                    if(t.length>240||n.querySelector('article,main,video,form,h1')||rect.height>Math.max(250,innerHeight*.45))break;
+                    if(n.matches(appBannerSelector)||appPhrase.test(t)||(/apps\.apple\.com|play\.google\.com|itunes\.apple\.com/i.test(href)&&n.querySelector('img,svg')))target=n;
+                }
+                hide(target,'appBanners');
+            }
+        }
+    }
+    suppressAppMeta();
+    new MutationObserver(()=>suppressAppMeta()).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['name']});
     function scan() {
-        restore(); if(!settings.enabled) { applyTools(); return; } collapseScrollAds(); collapseAdChoices(); applyTools();
+        restore(); suppressAppBanners(); if(!settings.enabled) { applyTools(); return; } collapseScrollAds(); collapseAdChoices(); applyTools();
         for(const el of document.querySelectorAll('iframe,[id],[class],[style*="fixed"],[data-ad-format],[role="dialog"],dialog,[aria-modal="true"],[popover]')) {
             if(hidden.has(el)){if(on(hidden.get(el).kind)&&el.style.getPropertyValue('display')!=='none')el.style.setProperty('display','none','important');continue;} if(el.closest('#sdm-control')) continue;
             const m=marker(el), frame=el.matches('iframe'), src=el.getAttribute('src')||'';
@@ -212,7 +247,7 @@
         const refresh=()=>{for(const input of root.querySelectorAll('input')) input.checked=!!settings[input.dataset.key]; button.style.opacity=settings.enabled?'.65':'.35';};
         const close=()=>{panel.hidden=true;button.setAttribute('aria-expanded','false');};
         button.addEventListener('click',()=>{panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));});
-        panel.addEventListener('change',e=>{const k=e.target.dataset.key;if(!k)return;settings[k]=e.target.checked;write('localStorage',key,settings);refresh();schedule();});
+        panel.addEventListener('change',e=>{const k=e.target.dataset.key;if(!k)return;settings[k]=e.target.checked;write('localStorage',key,settings);suppressAppMeta();refresh();schedule();});
         document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))close();},true);
         document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
         document.documentElement.append(host);refresh();
