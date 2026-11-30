@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Super Duper Mega
 // @namespace    local.browser.protection
-// @version      4.3.0
+// @version      4.4.0
 // @description  Modular web cleanup, navigation and reading utilities
 // @match        *://*/*
 // @run-at       document-start
@@ -47,7 +47,7 @@
     const visible = el => { const r=el.getBoundingClientRect(); return r.width>0 && r.height>0 && getComputedStyle(el).visibility!=='hidden'; };
     const covers = el => { const r=el.getBoundingClientRect(); return Math.max(0,Math.min(r.right,innerWidth)-Math.max(r.left,0))>=innerWidth*.65 && Math.max(0,Math.min(r.bottom,innerHeight)-Math.max(r.top,0))>=innerHeight*.55; };
     function hide(el,kind) {
-        if (!el || protect(el) || ((kind==='ads'||kind==='inlineAds')&&el.querySelector('video,audio,[class*="player" i]')) || hidden.has(el) || el.closest('#sdm-control')) return;
+        if (!el || el.id==='sdm-control' || el.contains(document.getElementById('sdm-control')) || protect(el) || ((kind==='ads'||kind==='inlineAds')&&el.querySelector('video,audio,[class*="player" i]')) || hidden.has(el) || el.closest('#sdm-control')) return;
         const wasModal=el.matches('dialog[open]')&&typeof el.close==='function'; if(wasModal) safely(()=>el.close());
         hidden.set(el,{kind,wasModal,value:el.style.getPropertyValue('display'),priority:el.style.getPropertyPriority('display')});
         el.style.setProperty('display','none','important');
@@ -133,10 +133,10 @@
     const appPhrase=/\b(?:open in (?:the |our )?(?:[\w.-]+ )?app|(?:download|get|install|use) (?:the |our )?(?:[\w.-]+ )?app|continue in (?:the |our )?app)\b/i;
     function suppressAppMeta(){
         if(!on('appBanners')){
-            for(const [el,name] of appMeta)if(el.isConnected&&!el.hasAttribute('name'))el.setAttribute('name',name);
+            for(const [el,[name,content]] of appMeta)if(el.isConnected&&!el.hasAttribute('name')){if(content!==null)el.setAttribute('content',content);el.setAttribute('name',name);}
             appMeta.clear();return;
         }
-        for(const el of document.querySelectorAll(appSelector)){appMeta.set(el,el.getAttribute('name'));el.removeAttribute('name');}
+        for(const el of document.querySelectorAll(appSelector)){appMeta.set(el,[el.getAttribute('name'),el.getAttribute('content')]);el.removeAttribute('name');el.removeAttribute('content');}
     }
     function suppressAppBanners(){
         suppressAppMeta();
@@ -160,10 +160,10 @@
             }
         }
     }
-    suppressAppMeta();
-    new MutationObserver(()=>suppressAppMeta()).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['name']});
+    safely(suppressAppMeta);
+    safely(()=>new MutationObserver(()=>safely(suppressAppMeta)).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['name']}));
     function scan() {
-        restore(); suppressAppBanners(); if(!settings.enabled) { applyTools(); return; } collapseScrollAds(); collapseAdChoices(); applyTools();
+        restore(); safely(suppressAppBanners); if(!settings.enabled) { applyTools(); return; } collapseScrollAds(); collapseAdChoices(); applyTools();
         for(const el of document.querySelectorAll('iframe,[id],[class],[style*="fixed"],[data-ad-format],[role="dialog"],dialog,[aria-modal="true"],[popover]')) {
             if(hidden.has(el)){if(on(hidden.get(el).kind)&&el.style.getPropertyValue('display')!=='none')el.style.setProperty('display','none','important');continue;} if(el.closest('#sdm-control')) continue;
             const m=marker(el), frame=el.matches('iframe'), src=el.getAttribute('src')||'';
@@ -239,7 +239,7 @@
     function schedule(){ if(pending)return; pending=true; setTimeout(()=>{pending=false;safely(menu);safely(scan);},100); }
     new MutationObserver(schedule).observe(document,{childList:true,subtree:true,attributes:true,characterData:true,attributeFilter:['class','style','open','src','id','title','aria-label','aria-modal','data-ad-format','href','data-ad-slot','data-ad-unit']});
     function menu(){
-        if(!document.documentElement)return; if(document.getElementById('sdm-control'))return;
+        if(!document.documentElement)return; const existing=document.getElementById('sdm-control'); if(existing&&existing.shadowRoot){if(existing.parentNode!==document.documentElement)document.documentElement.append(existing);existing.style.setProperty('display','block','important');existing.style.setProperty('visibility','visible','important');existing.style.setProperty('opacity','1','important');return;} if(existing)existing.remove();
         const host=document.createElement('div'); host.id='sdm-control'; host.style.cssText='all:initial!important;position:fixed!important;right:10px!important;bottom:calc(10px + env(safe-area-inset-bottom, 0px))!important;z-index:2147483647!important;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;width:36px!important;height:36px!important;';
         const root=host.attachShadow({mode:'open'});
         root.innerHTML=`<style>:host{color-scheme:light dark}button,section{font:13px system-ui;color:#fff;background:#242424;border:1px solid #666;border-radius:10px}button{width:36px;height:36px;font-size:20px;opacity:.65;cursor:pointer;float:right}button:hover,button:focus{opacity:1}section{position:absolute;bottom:44px;right:0;width:min(270px,calc(100vw - 32px));max-height:65vh;overflow:auto;padding:10px;box-shadow:0 4px 20px #0005}section[hidden]{display:none}label{display:flex;align-items:center;gap:8px;padding:7px 2px;cursor:pointer}input{accent-color:#79a8ff}hr{border:0;border-top:1px solid #555}</style><button type="button" aria-label="Super Duper Mega settings" aria-expanded="false">🖕</button><section hidden><label><input type="checkbox" data-key="enabled">Enable toolkit</label><hr>${Object.entries(labels).map(([k,v])=>`<label><input type="checkbox" data-key="${k}">${v}</label>`).join('')}</section>`;
@@ -247,7 +247,7 @@
         const refresh=()=>{for(const input of root.querySelectorAll('input')) input.checked=!!settings[input.dataset.key]; button.style.opacity=settings.enabled?'.65':'.35';};
         const close=()=>{panel.hidden=true;button.setAttribute('aria-expanded','false');};
         button.addEventListener('click',()=>{panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));});
-        panel.addEventListener('change',e=>{const k=e.target.dataset.key;if(!k)return;settings[k]=e.target.checked;write('localStorage',key,settings);suppressAppMeta();refresh();schedule();});
+        panel.addEventListener('change',e=>{const k=e.target.dataset.key;if(!k)return;settings[k]=e.target.checked;write('localStorage',key,settings);safely(suppressAppMeta);refresh();schedule();});
         document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))close();},true);
         document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
         document.documentElement.append(host);refresh();
@@ -255,5 +255,6 @@
     safely(menu); schedule();
     document.addEventListener('DOMContentLoaded',()=>{safely(menu);schedule();},{once:true});
     addEventListener('load',schedule,{once:true}); addEventListener('pageshow',schedule);
-    for(const delay of [250,1000,3000,8000]) setTimeout(schedule,delay);
+    for(const delay of [0,250,1000,3000,8000]) setTimeout(schedule,delay);
+    setInterval(()=>safely(menu),1500);
 })();
